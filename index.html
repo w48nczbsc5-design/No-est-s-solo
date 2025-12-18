@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>NO ESTÁS SOLO</title>
+<style>
+html,body{margin:0;padding:0;overflow:hidden;background:black;touch-action:none}
+#intro,#end{
+position:fixed;inset:0;background:black;color:white;
+display:flex;align-items:center;justify-content:center;
+font-family:monospace;text-align:center;z-index:10;
+}
+#end{display:none;font-size:18px}
+#hud{
+position:fixed;top:10px;left:50%;transform:translateX(-50%);
+color:#aaa;font-family:monospace;font-size:14px;opacity:.7
+}
+.joy{position:fixed;width:120px;height:120px;border-radius:50%;
+background:rgba(255,255,255,.08);bottom:20px;left:20px}
+.stick{position:absolute;width:50px;height:50px;border-radius:50%;
+background:rgba(255,255,255,.4);top:35px;left:35px}
+#use{
+position:fixed;width:80px;height:80px;border-radius:50%;
+background:rgba(255,255,255,.15);bottom:30px;right:30px;
+display:flex;align-items:center;justify-content:center;
+font-family:monospace;color:white
+}
+#flash{position:fixed;inset:0;background:white;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div id="intro">
+TOCA PARA ENTRAR<br>
+<small>Si escuchas tu nombre, ya es tarde</small>
+</div>
+
+<div id="hud"></div>
+<div class="joy" id="joy"><div class="stick" id="stick"></div></div>
+<div id="use">USE</div>
+<div id="flash"></div>
+<div id="end"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.157/build/three.min.js"></script>
+
+<script>
+let scene,camera,renderer,clock;
+let v={x:0,z:0};
+let fear=0,timeAlive=0;
+let entity,watching=false,canPlay=false;
+let hud=document.getElementById("hud");
+let flash=document.getElementById("flash");
+let end=document.getElementById("end");
+
+// ESCENA
+scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0x000000,3,22);
+
+camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,100);
+camera.position.set(0,1.6,0);
+
+renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+clock=new THREE.Clock();
+
+// LUCES
+scene.add(new THREE.AmbientLight(0x111111));
+let light=new THREE.PointLight(0xffffff,.8,8);
+light.position.set(0,2,0);
+scene.add(light);
+
+// PASILLOS
+let mat=new THREE.MeshStandardMaterial({color:0x0a0a0a});
+for(let i=0;i<40;i++){
+let g=new THREE.BoxGeometry(4,3,12);
+let m=new THREE.Mesh(g,mat);
+m.position.z=-i*12;
+scene.add(m);
+}
+
+// ENTIDAD
+entity=new THREE.Mesh(
+new THREE.CylinderGeometry(.4,.4,2,16),
+new THREE.MeshStandardMaterial({color:0x000000})
+);
+entity.position.set(0,1,-18);
+entity.visible=false;
+scene.add(entity);
+
+// JOYSTICK
+let joy=document.getElementById("joy"),stick=document.getElementById("stick");
+let ja=false,sx,sy;
+joy.addEventListener("touchstart",e=>{
+ja=true;sx=e.touches[0].clientX;sy=e.touches[0].clientY;
+});
+joy.addEventListener("touchmove",e=>{
+if(!ja)return;
+let dx=e.touches[0].clientX-sx;
+let dy=e.touches[0].clientY-sy;
+dx=Math.max(-40,Math.min(40,dx));
+dy=Math.max(-40,Math.min(40,dy));
+stick.style.transform=`translate(${dx}px,${dy}px)`;
+v.x=dx/40;v.z=dy/40;
+});
+joy.addEventListener("touchend",()=>{
+ja=false;stick.style.transform="translate(0,0)";
+v.x=v.z=0;
+});
+
+// MIRAR
+let look=false,lx,ly;
+document.addEventListener("touchstart",e=>{
+if(e.target.id==="joy")return;
+look=true;lx=e.touches[0].clientX;ly=e.touches[0].clientY;
+});
+document.addEventListener("touchmove",e=>{
+if(!look)return;
+let dx=e.touches[0].clientX-lx;
+let dy=e.touches[0].clientY-ly;
+lx=e.touches[0].clientX;ly=e.touches[0].clientY;
+camera.rotation.y-=dx*0.003;
+camera.rotation.x-=dy*0.003;
+camera.rotation.x=Math.max(-1.4,Math.min(1.4,camera.rotation.x));
+});
+document.addEventListener("touchend",()=>look=false);
+
+// USE
+document.getElementById("use").onclick=()=>{
+fear+=15;
+navigator.vibrate?.(200);
+};
+
+// INTRO
+document.getElementById("intro").onclick=()=>{
+canPlay=true;
+document.getElementById("intro").style.display="none";
+};
+
+// FINAL
+function endGame(text){
+canPlay=false;
+end.innerHTML=text;
+end.style.display="flex";
+}
+
+// LOOP
+function animate(){
+requestAnimationFrame(animate);
+if(!canPlay)return;
+
+let dt=clock.getDelta();
+timeAlive+=dt;
+camera.position.x+=v.x*dt*3;
+camera.position.z+=v.z*dt*3;
+
+// miedo
+fear+=dt*2;
+hud.textContent=`NO ESTÁS SOLO`;
+
+// entidad lógica
+let lookingAt = camera.rotation.y>-0.3 && camera.rotation.y<0.3;
+if(lookingAt && fear>20){
+entity.visible=true;
+entity.position.z=camera.position.z-8;
+watching=true;
+}else{
+entity.visible=false;
+watching=false;
+}
+
+// ataque final
+if(fear>60){
+flash.style.opacity=1;
+navigator.vibrate?.(500);
+setTimeout(()=>{
+flash.style.opacity=0;
+endGame("LO MIRASTE.<br><br>AHORA ÉL MIRA DESDE TI.");
+},300);
+}
+
+// silencio peligroso
+if(v.x===0 && v.z===0 && timeAlive>20){
+fear+=dt*5;
+}
+
+light.intensity=0.4+Math.random()*0.4;
+renderer.render(scene,camera);
+}
+animate();
+
+window.onresize=()=>{
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+};
+</script>
+</body>
+</html>
